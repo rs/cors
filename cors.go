@@ -392,7 +392,7 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 	if len(c.maxAge) > 0 {
 		headers["Access-Control-Max-Age"] = c.maxAge
 	}
-	c.logf("  Preflight response headers: %v", headers)
+	c.logHeaders("  Preflight response headers: %v", headers)
 }
 
 // handleActualRequest handles simple cross-origin requests, actual request or redirects
@@ -439,7 +439,14 @@ func (c *Cors) handleActualRequest(w http.ResponseWriter, r *http.Request) {
 	if c.allowCredentials {
 		headers["Access-Control-Allow-Credentials"] = headerTrue
 	}
-	c.logf("  Actual response added headers: %v", headers)
+	c.logHeaders("  Actual response added headers: %v", headers)
+}
+
+// Keep the variadic argument allocation off the request path when logging is disabled.
+func (c *Cors) logHeaders(format string, headers http.Header) {
+	if c.Log != nil {
+		c.Log.Printf(format, headers)
+	}
 }
 
 // convenience method. checks if a logger is set.
