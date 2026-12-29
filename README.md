@@ -23,7 +23,7 @@ func main() {
     })
 
     // cors.Default() setup the middleware with default options being
-    // all origins accepted with simple methods (GET, POST). See
+    // all origins accepted with simple methods (GET, POST, HEAD). See
     // documentation below for more options.
     handler := cors.Default().Handler(mux)
     http.ListenAndServe(":8080", handler)
@@ -42,8 +42,9 @@ The server now runs on `localhost:8080`:
 
     $ curl -D - -H 'Origin: http://foo.com' http://localhost:8080/
     HTTP/1.1 200 OK
-    Access-Control-Allow-Origin: foo.com
+    Access-Control-Allow-Origin: *
     Content-Type: application/json
+    Vary: Origin
     Date: Sat, 25 Oct 2014 03:43:57 GMT
     Content-Length: 18
 
@@ -91,7 +92,7 @@ handler = c.Handler(handler)
 * **AllowOriginRequestFunc** `func (r *http.Request, origin string) bool`: A custom function to validate the origin. It takes the HTTP Request object and the origin as argument and returns true if allowed or false otherwise. If this option is set, the contents of `AllowedOrigins` and `AllowOriginFunc` are ignored.
 Deprecated: use `AllowOriginVaryRequestFunc` instead.
 * **AllowOriginVaryRequestFunc** `func(r *http.Request, origin string) (bool, []string)`: A custom function to validate the origin. It takes the HTTP Request object and the origin as argument and returns true if allowed or false otherwise with a list of headers used to take that decision if any so they can be added to the Vary header. If this option is set, the contents of `AllowedOrigins`, `AllowOriginFunc` and `AllowOriginRequestFunc` are ignored.
-* **AllowedMethods** `[]string`: A list of methods the client is allowed to use with cross-domain requests. Default value is simple methods (`GET` and `POST`).
+* **AllowedMethods** `[]string`: A list of methods the client is allowed to use with cross-domain requests. Default value is simple methods (`GET`, `POST` and `HEAD`).
 * **AllowedHeaders** `[]string`: A list of non simple headers the client is allowed to use with cross-domain requests.
 * **ExposedHeaders** `[]string`: Indicates which headers are safe to expose to the API of a CORS API specification.
 * **AllowCredentials** `bool`: Indicates whether the request can include user credentials like cookies, HTTP authentication or client side SSL certificates. The default is `false`.
