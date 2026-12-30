@@ -914,3 +914,276 @@ func TestAccessControlExposeHeadersPresence(t *testing.T) {
 	}
 
 }
+
+func TestMultipleAccessControlRequestMethodHeaders(t *testing.T) {
+	cases := []struct {
+		name           string
+		allowedMethods []string
+		methods        []string
+	}{
+		{
+			name:           "allowed_then_disallowed",
+			allowedMethods: []string{http.MethodGet},
+			methods:        []string{http.MethodGet, http.MethodDelete},
+		},
+		{
+			name:           "both_allowed",
+			allowedMethods: []string{http.MethodGet, http.MethodPost},
+			methods:        []string{http.MethodGet, http.MethodPost},
+		},
+		{
+			name:           "duplicate_allowed",
+			allowedMethods: []string{http.MethodGet},
+			methods:        []string{http.MethodGet, http.MethodGet},
+		},
+		{
+			name:           "allowed_then_empty",
+			allowedMethods: []string{http.MethodGet},
+			methods:        []string{http.MethodGet, ""},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(Options{
+				AllowedOrigins: []string{"http://foobar.com"},
+				AllowedMethods: tc.allowedMethods,
+			})
+			req := httptest.NewRequest(http.MethodOptions, "http://example.com/foo", nil)
+			req.Header.Set("Origin", "http://foobar.com")
+			req.Header["Access-Control-Request-Method"] = tc.methods
+
+			want := http.Header{
+				"Vary": {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
+			}
+
+			t.Run("Handler", func(t *testing.T) {
+				res := httptest.NewRecorder()
+				s.Handler(testHandler).ServeHTTP(res, req)
+				assertResponse(t, res, http.StatusNoContent)
+				assertHeaders(t, res.Header(), want)
+			})
+			t.Run("HandlerFunc", func(t *testing.T) {
+				res := httptest.NewRecorder()
+				s.HandlerFunc(res, req)
+				assertResponse(t, res, http.StatusNoContent)
+				assertHeaders(t, res.Header(), want)
+			})
+			t.Run("Negroni", func(t *testing.T) {
+				res := httptest.NewRecorder()
+				s.ServeHTTP(res, req, testHandler)
+				assertResponse(t, res, http.StatusNoContent)
+				assertHeaders(t, res.Header(), want)
+			})
+		})
+	}
+}
+
+func TestMultipleOriginHeaders(t *testing.T) {
+	cases := []struct {
+		name           string
+		options        Options
+		method         string
+		reqHeaders     http.Header
+		wantResHeaders http.Header
+	}{
+		{
+			name: "actual_explicit_origin",
+			options: Options{
+				AllowedOrigins: []string{"http://foobar.com"},
+			},
+			method: http.MethodGet,
+			reqHeaders: http.Header{
+				"Origin": {"http://foobar.com", "http://evil.com"},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin"},
+			},
+		},
+		{
+			name: "actual_wildcard_origin",
+			options: Options{
+				AllowedOrigins: []string{"*"},
+			},
+			method: http.MethodGet,
+			reqHeaders: http.Header{
+				"Origin": {"http://foobar.com", "http://evil.com"},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin"},
+			},
+		},
+		{
+			name: "actual_allow_origin_func",
+			options: Options{
+				AllowOriginFunc: func(origin string) bool {
+					return true
+				},
+			},
+			method: http.MethodGet,
+			reqHeaders: http.Header{
+				"Origin": {"http://foobar.com", "http://evil.com"},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin"},
+			},
+		},
+		{
+			name: "actual_allow_origin_vary_func",
+			options: Options{
+				AllowOriginVaryRequestFunc: func(r *http.Request, origin string) (bool, []string) {
+					return true, []string{"Authorization"}
+				},
+			},
+			method: http.MethodGet,
+			reqHeaders: http.Header{
+				"Origin": {"http://foobar.com", "http://evil.com"},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin, Authorization"},
+			},
+		},
+		{
+			name: "preflight_explicit_origin",
+			options: Options{
+				AllowedOrigins: []string{"http://foobar.com"},
+				AllowedMethods: []string{http.MethodGet},
+			},
+			method: http.MethodOptions,
+			reqHeaders: http.Header{
+				"Origin":                        {"http://foobar.com", "http://evil.com"},
+				"Access-Control-Request-Method": {http.MethodGet},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
+			},
+		},
+		{
+			name: "preflight_wildcard_origin",
+			options: Options{
+				AllowedOrigins: []string{"*"},
+				AllowedMethods: []string{http.MethodGet},
+			},
+			method: http.MethodOptions,
+			reqHeaders: http.Header{
+				"Origin":                        {"http://foobar.com", "http://evil.com"},
+				"Access-Control-Request-Method": {http.MethodGet},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
+			},
+		},
+		{
+			name: "preflight_allow_origin_vary_func",
+			options: Options{
+				AllowOriginVaryRequestFunc: func(r *http.Request, origin string) (bool, []string) {
+					return true, []string{"Authorization"}
+				},
+				AllowedMethods: []string{http.MethodGet},
+			},
+			method: http.MethodOptions,
+			reqHeaders: http.Header{
+				"Origin":                        {"http://foobar.com", "http://evil.com"},
+				"Access-Control-Request-Method": {http.MethodGet},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Authorization"},
+			},
+		},
+		{
+			name: "leading_empty_origin",
+			options: Options{
+				AllowedOrigins: []string{"*"},
+			},
+			method: http.MethodGet,
+			reqHeaders: http.Header{
+				"Origin": {"", "http://foobar.com"},
+			},
+			wantResHeaders: http.Header{
+				"Vary": {"Origin"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(tc.options)
+			req := httptest.NewRequest(tc.method, "http://example.com/foo", nil)
+			for name, values := range tc.reqHeaders {
+				req.Header[name] = values
+			}
+
+			t.Run("OriginAllowed", func(t *testing.T) {
+				if s.OriginAllowed(req) {
+					t.Error("OriginAllowed = true, want false for multiple Origin headers")
+				}
+			})
+			t.Run("Handler", func(t *testing.T) {
+				res := httptest.NewRecorder()
+				s.Handler(testHandler).ServeHTTP(res, req)
+				assertHeaders(t, res.Header(), tc.wantResHeaders)
+			})
+			t.Run("HandlerFunc", func(t *testing.T) {
+				res := httptest.NewRecorder()
+				s.HandlerFunc(res, req)
+				assertHeaders(t, res.Header(), tc.wantResHeaders)
+			})
+			t.Run("Negroni", func(t *testing.T) {
+				res := httptest.NewRecorder()
+				s.ServeHTTP(res, req, testHandler)
+				assertHeaders(t, res.Header(), tc.wantResHeaders)
+			})
+		})
+	}
+}
+
+func TestMultipleSingletonHeadersOverHTTP(t *testing.T) {
+	s := httptest.NewServer(New(Options{
+		AllowedOrigins: []string{"http://foobar.com"},
+		AllowedMethods: []string{http.MethodGet},
+	}).Handler(testHandler))
+	defer s.Close()
+
+	t.Run("multiple_request_methods", func(t *testing.T) {
+		req, err := http.NewRequest(http.MethodOptions, s.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", "http://foobar.com")
+		req.Header["Access-Control-Request-Method"] = []string{http.MethodGet, http.MethodDelete}
+
+		res, err := s.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+
+		if res.StatusCode != http.StatusNoContent {
+			t.Errorf("Status = %d, want %d", res.StatusCode, http.StatusNoContent)
+		}
+		assertHeaders(t, res.Header, http.Header{
+			"Vary": {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
+		})
+	})
+
+	t.Run("multiple_origins", func(t *testing.T) {
+		req, err := http.NewRequest(http.MethodGet, s.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header["Origin"] = []string{"http://foobar.com", "http://evil.com"}
+
+		res, err := s.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("Status = %d, want %d", res.StatusCode, http.StatusOK)
+		}
+		assertHeaders(t, res.Header, http.Header{
+			"Vary": {"Origin"},
+		})
+	})
+}

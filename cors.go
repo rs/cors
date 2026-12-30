@@ -328,7 +328,11 @@ func (c *Cors) ServeHTTP(w http.ResponseWriter, r *http.Request, next http.Handl
 // handlePreflight handles pre-flight CORS requests
 func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 	headers := w.Header()
-	origin := r.Header.Get("Origin")
+	origins := r.Header["Origin"]
+	var origin string
+	if len(origins) == 1 {
+		origin = origins[0]
+	}
 
 	// Always set Vary headers
 	// see https://github.com/rs/cors/issues/10,
@@ -343,6 +347,10 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 		headers.Add("Vary", strings.Join(convert(additionalVaryHeaders, http.CanonicalHeaderKey), ", "))
 	}
 
+	if len(origins) > 1 {
+		c.logf("  Preflight aborted: multiple Origin headers")
+		return
+	}
 	if origin == "" {
 		c.logf("  Preflight aborted: empty origin")
 		return
@@ -352,7 +360,12 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reqMethod := r.Header.Get("Access-Control-Request-Method")
+	reqMethods := r.Header["Access-Control-Request-Method"]
+	if len(reqMethods) != 1 {
+		c.logf("  Preflight aborted: invalid Access-Control-Request-Method header")
+		return
+	}
+	reqMethod := reqMethods[0]
 	if !c.isMethodAllowed(reqMethod) {
 		c.logf("  Preflight aborted: method '%s' not allowed", reqMethod)
 		return
@@ -370,11 +383,11 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 	if c.allowedOriginsAll {
 		headers["Access-Control-Allow-Origin"] = headerOriginAll
 	} else {
-		headers["Access-Control-Allow-Origin"] = r.Header["Origin"]
+		headers["Access-Control-Allow-Origin"] = origins
 	}
 	// Spec says: Since the list of methods can be unbounded, simply returning the method indicated
 	// by Access-Control-Request-Method (if supported) can be enough
-	headers["Access-Control-Allow-Methods"] = r.Header["Access-Control-Request-Method"]
+	headers["Access-Control-Allow-Methods"] = reqMethods
 	for _, reqHeader := range reqHeaders {
 		if reqHeader != "" {
 			// Spec says: Since the list of headers can be unbounded, simply returning supported headers
@@ -398,7 +411,11 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 // handleActualRequest handles simple cross-origin requests, actual request or redirects
 func (c *Cors) handleActualRequest(w http.ResponseWriter, r *http.Request) {
 	headers := w.Header()
-	origin := r.Header.Get("Origin")
+	origins := r.Header["Origin"]
+	var origin string
+	if len(origins) == 1 {
+		origin = origins[0]
+	}
 
 	allowed, additionalVaryHeaders := c.isOriginAllowed(r, origin)
 
@@ -410,6 +427,10 @@ func (c *Cors) handleActualRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(additionalVaryHeaders) > 0 {
 		headers.Add("Vary", strings.Join(convert(additionalVaryHeaders, http.CanonicalHeaderKey), ", "))
+	}
+	if len(origins) > 1 {
+		c.logf("  Actual request no headers added: multiple Origin headers")
+		return
 	}
 	if origin == "" {
 		c.logf("  Actual request no headers added: missing origin")
@@ -431,7 +452,7 @@ func (c *Cors) handleActualRequest(w http.ResponseWriter, r *http.Request) {
 	if c.allowedOriginsAll {
 		headers["Access-Control-Allow-Origin"] = headerOriginAll
 	} else {
-		headers["Access-Control-Allow-Origin"] = r.Header["Origin"]
+		headers["Access-Control-Allow-Origin"] = origins
 	}
 	if len(c.exposedHeaders) > 0 {
 		headers["Access-Control-Expose-Headers"] = c.exposedHeaders
@@ -456,7 +477,14 @@ func (c *Cors) logf(format string, a ...any) {
 // WebSocket's CheckOrigin; the middleware itself still lets an
 // origin-less request through.
 func (c *Cors) OriginAllowed(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
+	origins := r.Header["Origin"]
+	if len(origins) > 1 {
+		return false
+	}
+	var origin string
+	if len(origins) == 1 {
+		origin = origins[0]
+	}
 	allowed, _ := c.isOriginAllowed(r, origin)
 	return allowed
 }
