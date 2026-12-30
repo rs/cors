@@ -376,6 +376,41 @@ func TestSpec(t *testing.T) {
 			true,
 		},
 		{
+			"DefaultAllowedHeadersCombined",
+			Options{
+				AllowedOrigins: []string{"http://foobar.com"},
+			},
+			"OPTIONS",
+			http.Header{
+				"Origin":                         {"http://foobar.com"},
+				"Access-Control-Request-Method":  {"GET"},
+				"Access-Control-Request-Headers": {"accept, content-type, x-requested-with"},
+			},
+			http.Header{
+				"Vary":                         {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
+				"Access-Control-Allow-Origin":  {"http://foobar.com"},
+				"Access-Control-Allow-Methods": {"GET"},
+				"Access-Control-Allow-Headers": {"accept, content-type, x-requested-with"},
+			},
+			true,
+		},
+		{
+			"DefaultDisallowedHeaders",
+			Options{
+				AllowedOrigins: []string{"http://foobar.com"},
+			},
+			"OPTIONS",
+			http.Header{
+				"Origin":                         {"http://foobar.com"},
+				"Access-Control-Request-Method":  {"GET"},
+				"Access-Control-Request-Headers": {"authorization"},
+			},
+			http.Header{
+				"Vary": {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
+			},
+			true,
+		},
+		{
 			"AllowedWildcardHeader",
 			Options{
 				AllowedOrigins: []string{"http://foobar.com"},
@@ -739,8 +774,8 @@ func TestDefault(t *testing.T) {
 	if !s.allowedOriginsAll {
 		t.Error("c.allowedOriginsAll should be true when Default")
 	}
-	if s.allowedHeaders.Size() == 0 {
-		t.Error("c.allowedHeaders should be empty when Default")
+	if want := "accept,content-type,x-requested-with"; s.allowedHeaders.String() != want {
+		t.Errorf("c.allowedHeaders.String() = %q; want %q", s.allowedHeaders.String(), want)
 	}
 	if s.allowedMethods == nil {
 		t.Error("c.allowedMethods should be nil when Default")
