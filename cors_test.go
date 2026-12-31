@@ -818,6 +818,7 @@ func TestOptionsSuccessStatusCodeDefault(t *testing.T) {
 	})
 
 	req, _ := http.NewRequest("OPTIONS", "http://example.com/foo", nil)
+	req.Header.Add("Origin", "http://foobar.com")
 	req.Header.Add("Access-Control-Request-Method", "GET")
 
 	t.Run("Handler", func(t *testing.T) {
@@ -843,6 +844,7 @@ func TestOptionsSuccessStatusCodeOverride(t *testing.T) {
 	})
 
 	req, _ := http.NewRequest("OPTIONS", "http://example.com/foo", nil)
+	req.Header.Add("Origin", "http://foobar.com")
 	req.Header.Add("Access-Control-Request-Method", "GET")
 
 	t.Run("Handler", func(t *testing.T) {
@@ -913,4 +915,34 @@ func TestAccessControlExposeHeadersPresence(t *testing.T) {
 		})
 	}
 
+}
+
+func TestOptionsWithRequestMethodButNoOriginIsNotPreflight(t *testing.T) {
+	// A CORS-preflight request carries an Origin header (Fetch standard);
+	// an OPTIONS request with Access-Control-Request-Method but no Origin
+	// is an actual request and must reach the next handler instead of
+	// being answered with the preflight success status.
+	s := New(Options{AllowedOrigins: []string{"http://foobar.com"}})
+	req := httptest.NewRequest(http.MethodOptions, "http://example.com/foo", nil)
+	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+
+	res := httptest.NewRecorder()
+	s.Handler(testHandler).ServeHTTP(res, req)
+	if res.Code != http.StatusOK || res.Body.String() != string(testResponse) {
+		t.Errorf("Handler: got status %d body %q, want next handler response", res.Code, res.Body.String())
+	}
+	assertHeaders(t, res.Header(), http.Header{"Vary": {"Origin"}})
+
+	res = httptest.NewRecorder()
+	s.ServeHTTP(res, req, testHandler)
+	if res.Code != http.StatusOK || res.Body.String() != string(testResponse) {
+		t.Errorf("ServeHTTP: got status %d body %q, want next handler response", res.Code, res.Body.String())
+	}
+
+	res = httptest.NewRecorder()
+	s.HandlerFunc(res, req)
+	if res.Code == http.StatusNoContent {
+		t.Errorf("HandlerFunc: got preflight status %d, want no preflight response", res.Code)
+	}
+	assertHeaders(t, res.Header(), http.Header{"Vary": {"Origin"}})
 }

@@ -26,6 +26,7 @@ func (c corsWrapper) build() gin.HandlerFunc {
 		c.HandlerFunc(ctx.Writer, ctx.Request)
 		if !c.optionsPassthrough &&
 			ctx.Request.Method == http.MethodOptions &&
+			ctx.GetHeader("Origin") != "" &&
 			ctx.GetHeader("Access-Control-Request-Method") != "" {
 			// Abort processing next Gin middlewares.
 			ctx.AbortWithStatus(c.optionsSuccessStatus)
