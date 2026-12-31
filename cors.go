@@ -249,8 +249,9 @@ func Default() *Cors {
 	return New(Options{})
 }
 
-// AllowAll creates a new Cors handler with permissive configuration allowing all
-// origins with all standard methods with any header and credentials.
+// AllowAll creates a new Cors handler with permissive configuration allowing
+// any origin, any header, and all standard methods, but explicitly disabling
+// credentials.
 func AllowAll() *Cors {
 	return New(Options{
 		AllowedOrigins: []string{"*"},

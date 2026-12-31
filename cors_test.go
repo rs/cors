@@ -842,5 +842,8 @@ func TestAllowAll(t *testing.T) {
 		"Vary":                         {"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"},
 	})
 	assertResponse(t, res, http.StatusNoContent)
+	if got := res.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Errorf("AllowAll should not send Access-Control-Allow-Credentials header, got %q", got)
+	}
 }
 
