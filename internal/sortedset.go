@@ -1,4 +1,3 @@
-// adapted from github.com/jub0bs/cors
 package internal
 
 import (
