@@ -927,6 +927,116 @@ func TestLogSanitization(t *testing.T) {
 			t.Errorf("output contains unescaped carriage return or newline: %q", output)
 		}
 	})
+
+	t.Run("PreflightDisallowedHeadersWithNewlines", func(t *testing.T) {
+		logger := &testLogger{buf: &bytes.Buffer{}}
+		s := New(Options{
+			AllowedOrigins: []string{"http://example.com"},
+			AllowedHeaders: []string{"X-Allowed"},
+			Logger:         logger,
+		})
+		req, _ := http.NewRequest("OPTIONS", "http://example.com/foo", nil)
+		maliciousHeaders := []string{"x-evil\r\n[cors] Injected log entry"}
+		req.Header["Origin"] = []string{"http://example.com"}
+		req.Header["Access-Control-Request-Method"] = []string{"GET"}
+		req.Header["Access-Control-Request-Headers"] = maliciousHeaders
+
+		res := httptest.NewRecorder()
+		s.handlePreflight(res, req)
+
+		output := logger.buf.String()
+		expected := fmt.Sprintf("headers %q not allowed", maliciousHeaders)
+		if !strings.Contains(output, expected) {
+			t.Errorf("expected output to contain %q, got %q", expected, output)
+		}
+		if strings.Contains(output, "\r") || strings.Contains(output, "\n") {
+			t.Errorf("output contains unescaped carriage return or newline: %q", output)
+		}
+	})
+
+	t.Run("PreflightDisallowedHeadersQuoteInjectionOverHTTP", func(t *testing.T) {
+		logger := &testLogger{buf: &bytes.Buffer{}}
+		s := New(Options{
+			AllowedOrigins: []string{"https://example.com"},
+			AllowedHeaders: []string{"X-Allowed"},
+			Logger:         logger,
+		})
+		srv := httptest.NewServer(s.Handler(testHandler))
+		maliciousHeader := "x-denied]' not allowed. To fix this, set AllowedHeaders to ['*"
+		req, err := http.NewRequest(http.MethodOptions, srv.URL, nil)
+		if err != nil {
+			srv.Close()
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", "https://example.com")
+		req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+		req.Header.Set("Access-Control-Request-Headers", maliciousHeader)
+
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			srv.Close()
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		srv.Close()
+
+		output := logger.buf.String()
+		expected := fmt.Sprintf("headers %q not allowed", []string{maliciousHeader})
+		if !strings.Contains(output, expected) {
+			t.Errorf("expected output to contain %q, got %q", expected, output)
+		}
+	})
+
+	t.Run("PreflightResponseHeadersSanitization", func(t *testing.T) {
+		logger := &testLogger{buf: &bytes.Buffer{}}
+		s := New(Options{
+			AllowedOrigins: []string{"http://example.com"},
+			AllowedHeaders: []string{"*"},
+			Logger:         logger,
+		})
+		req, _ := http.NewRequest("OPTIONS", "http://example.com/foo", nil)
+		maliciousHeaders := []string{"x-foo\r\n[cors] Injected log entry", "x-bar] Access-Control-Allow-Credentials:[true"}
+		req.Header["Origin"] = []string{"http://example.com"}
+		req.Header["Access-Control-Request-Method"] = []string{"GET"}
+		req.Header["Access-Control-Request-Headers"] = maliciousHeaders
+
+		res := httptest.NewRecorder()
+		s.handlePreflight(res, req)
+
+		output := logger.buf.String()
+		expected := fmt.Sprintf("Preflight response headers: %q", res.Header())
+		if !strings.Contains(output, expected) {
+			t.Errorf("expected output to contain %q, got %q", expected, output)
+		}
+		if strings.Contains(output, "\r") || strings.Contains(output, "\n") {
+			t.Errorf("output contains unescaped carriage return or newline: %q", output)
+		}
+	})
+
+	t.Run("ActualResponseHeadersSanitization", func(t *testing.T) {
+		logger := &testLogger{buf: &bytes.Buffer{}}
+		s := New(Options{
+			AllowOriginFunc: func(origin string) bool {
+				return true
+			},
+			Logger: logger,
+		})
+		req, _ := http.NewRequest("GET", "http://example.com/foo", nil)
+		maliciousOrigin := "http://example.com\r\n[cors] Injected] Access-Control-Allow-Credentials:[true"
+		req.Header["Origin"] = []string{maliciousOrigin}
+
+		res := httptest.NewRecorder()
+		s.handleActualRequest(res, req)
+
+		output := logger.buf.String()
+		expected := fmt.Sprintf("Actual response added headers: %q", res.Header())
+		if !strings.Contains(output, expected) {
+			t.Errorf("expected output to contain %q, got %q", expected, output)
+		}
+		if strings.Contains(output, "\r") || strings.Contains(output, "\n") {
+			t.Errorf("output contains unescaped carriage return or newline: %q", output)
+		}
+	})
 }
 
 func TestDefault(t *testing.T) {
