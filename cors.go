@@ -375,7 +375,7 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 	// see https://github.com/rs/cors/issues/184.
 	reqHeaders, found := r.Header["Access-Control-Request-Headers"]
 	if found && !c.allowedHeadersAll && !c.allowedHeaders.Accepts(reqHeaders) {
-		c.logf("  Preflight aborted: headers '%v' not allowed", reqHeaders)
+		c.logf("  Preflight aborted: headers %q not allowed", reqHeaders)
 		return
 	}
 	if c.allowedOriginsAll {
@@ -403,7 +403,7 @@ func (c *Cors) handlePreflight(w http.ResponseWriter, r *http.Request) {
 	if len(c.maxAge) > 0 {
 		headers["Access-Control-Max-Age"] = c.maxAge
 	}
-	c.logHeaders("  Preflight response headers: %v", headers)
+	c.logHeaders("  Preflight response headers: %q", headers)
 }
 
 // handleActualRequest handles simple cross-origin requests, actual request or redirects
@@ -450,7 +450,7 @@ func (c *Cors) handleActualRequest(w http.ResponseWriter, r *http.Request) {
 	if c.allowCredentials {
 		headers["Access-Control-Allow-Credentials"] = headerTrue
 	}
-	c.logHeaders("  Actual response added headers: %v", headers)
+	c.logHeaders("  Actual response added headers: %q", headers)
 }
 
 // Keep the variadic argument allocation off the request path when logging is disabled.
